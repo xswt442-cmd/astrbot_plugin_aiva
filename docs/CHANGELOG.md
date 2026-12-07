@@ -5,6 +5,16 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.7] - 2026-12-07
+
+### 新增
+
+- **`/爱瓦 每日商店`**：汇报今天掌瓦每日商店刷出的皮肤与价格，并附上皮肤图。
+  图片走 `Image.fromBytes` 直接发字节，不引入 Pillow，也不做拼图；图片下载
+  超时、404 或平台不支持时自动降级成纯文本清单，不影响查询本身。
+- `aiva/transport.py` 新增 `daily_store()` 与 `parse_store_items()`，复用现有
+  登录态和请求层——商店接口只要 Cookie，不需要战绩那套 `scene` / `game_role_id`。
+
 ## [0.3.6] - 2026-11-01
 
 ### 变更
