@@ -74,15 +74,7 @@ def test_daily_store_打的是商店端点而且只带_t():
 
     async def fake_request(method, path, credential=None, *, json_body=None, **kwargs):
         calls.append((method, path, credential, json_body))
-        return {
-            "data": [
-                {
-                    "list": [
-                        {"goods_name": "狂徒", "goods_pic": "https://img/x.png"}
-                    ]
-                }
-            ]
-        }
+        return {"data": [{"list": [{"goods_name": "狂徒", "goods_pic": "https://img/x.png"}]}]}
 
     client._request = fake_request
     credential = {"userId": "U", "tid": "T"}

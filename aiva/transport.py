@@ -352,9 +352,7 @@ class MvalClient:
         身份全在 Cookie 里。返回的商品已经由 `parse_store_items` 摘成
         `name` / `price` / `image` / `background` 四个字段。
         """
-        raw = await self._request(
-            "POST", STORE_URL, credential, json_body={"_t": int(time.time())}
-        )
+        raw = await self._request("POST", STORE_URL, credential, json_body={"_t": int(time.time())})
         return parse_store_items(raw)
 
     async def scoreboard(

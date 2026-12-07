@@ -29,6 +29,7 @@ SUBCOMMANDS = frozenset(
     {
         # 子命令
         "战绩",
+        "每日商店",
         "锐评",
         "开一局",
         "PK",

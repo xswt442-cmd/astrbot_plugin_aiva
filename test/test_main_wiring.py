@@ -415,3 +415,43 @@ class TestBareCommandHelp:
         block = block[: block.index("class Main(")]
         assert "is_bare_command(" in block
         assert "_HELP_TEXT" in block, "空指令要回帮助，不能只说「不是子命令」"
+
+
+class TestDailyStore:
+    """每日商店的接线与降级。
+
+    `main.py` 本地 import 不了 astrbot，只能查源码。真正的行为断言在
+    `test_每日商店.py`（解析层）和这里（接线层）分开钉。
+    """
+
+    def setup_method(self):
+        self.source = MAIN_SOURCE.read_text(encoding="utf-8")
+
+    def test_command_is_registered(self):
+        assert "每日商店" in _formal_command_names()
+
+    def test_未绑定沿用现有文案(self):
+        block = self.source[self.source.index("async def daily_store_cmd") :]
+        block = block[: block.index("@llm_tool")]
+        assert '"还没绑定，先发 /爱瓦 绑定。"' in block
+
+    def test_文本清单永远发出(self):
+        """图片是加分项，文本是主体。"""
+        block = self.source[self.source.index("async def daily_store_cmd") :]
+        block = block[: block.index("@llm_tool")]
+        assert "yield event.plain_result(text)" in block
+        assert "chain_result" in block
+
+    def test_图片下载失败只跳过不抛(self):
+        fn = self.source[self.source.index("async def _download_store_images") :]
+        fn = fn[: fn.index("def _pk_target_name")]
+        assert "except (TimeoutError, aiohttp.ClientError, OSError)" in fn
+        assert "continue" in fn
+        assert "CERT_NONE" not in fn
+        assert "verify_mode" not in fn
+
+    def test_登录过期沿用统一文案与标记(self):
+        fn = self.source[self.source.index("async def _fetch_store") :]
+        fn = fn[: fn.index("async def _recent_stats")]
+        assert "mark_expired" in fn
+        assert "_LOGIN_EXPIRED_HINT" in fn

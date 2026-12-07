@@ -163,6 +163,8 @@ QQ 扫码绑定你的无畏契约账号。
 微信扫码绑定，账号在微信区时用这个。
 /爱瓦 战绩
 查询近期战绩。
+/爱瓦 每日商店
+看看今天的每日商店刷了什么皮肤。
 /爱瓦 锐评
 让 bot 基于你的近期战绩进行锐评。
 /爱瓦 开一局
@@ -184,6 +186,39 @@ _NICKNAME_LIMIT = 16
 # PK 指令后面跟的名字。`message_str` 在 QQ 官方上已经被适配器剥掉
 # `/爱瓦` 前缀和所有 @，剩下的就是「PK 后面那一截」。
 _PK_SUFFIX = re.compile(rf"{re.escape(_GROUP)}\s*(?:PK|pk|对战)\s*(.+)", re.IGNORECASE)
+
+
+async def _download_store_images(items: list[dict[str, Any]], timeout: float) -> list[bytes]:
+    """下载商店皮肤图。任何一张失败都只跳过它，不拖垮整条指令。
+
+    商品图是腾讯 CDN 的外链：超时、404、证书问题都很常见。文本清单才是
+    这件事的主体，图片是锦上添花——所以这里绝不能抛异常上去，也不能
+    为了等一张图把整条指令卡到超时。
+
+    用 `aiohttp` 默认的 TLS 校验，跟 `transport.py` 一致：关掉校验等于把
+    登录态交给中间人。图片 URL 是公开的，但同一条链路上的 Cookie 不是。
+    """
+    import aiohttp
+
+    images: list[bytes] = []
+    client_timeout = aiohttp.ClientTimeout(total=timeout)
+    async with aiohttp.ClientSession(timeout=client_timeout) as session:
+        for item in items:
+            url = item.get("image")
+            if not url:
+                continue
+            try:
+                async with session.get(url) as response:
+                    if response.status != 200:
+                        logger.warning(f"[aiva] 商店图下载失败 HTTP {response.status}")
+                        continue
+                    data = await response.read()
+            except (TimeoutError, aiohttp.ClientError, OSError) as exc:
+                logger.warning(f"[aiva] 商店图下载失败：{type(exc).__name__}")
+                continue
+            if data:
+                images.append(data)
+    return images
 
 
 def _pk_target_name(body: str) -> str:
@@ -605,6 +640,43 @@ class Main(Star):
             return
         yield event.plain_result(data[0])
 
+    @aiva_group.command("每日商店")
+    async def daily_store_cmd(self, event: AstrMessageEvent):
+        """今天的每日商店刷了什么皮肤。"""
+        user_id = event.get_sender_id()
+        credential = self._store.read(user_id)
+        if not credential or not is_complete(credential):
+            yield event.plain_result("还没绑定，先发 /爱瓦 绑定。")
+            return
+
+        client = MvalClient(self._request_timeout)
+        try:
+            items = await self._fetch_store(user_id, credential, client)
+        except UserFacingError as exc:
+            yield event.plain_result(str(exc))
+            return
+
+        if not items:
+            yield event.plain_result("今日商店没有商品。")
+            return
+
+        # 文本清单永远发：图片是加分项，不是前提。下载失败、超时、
+        # 平台不支持图片，用户至少能看到今天刷了什么、多少钱。
+        lines = [f"今日商店（{len(items)} 款）"]
+        for i, item in enumerate(items, 1):
+            price = f"  {item['price']}" if item["price"] else ""
+            lines.append(f"{i}. {item['name']}{price}")
+        text = "\n".join(lines)
+
+        images = await _download_store_images(items, self._request_timeout)
+        if not images:
+            yield event.plain_result(text)
+            return
+
+        from astrbot.core.message.components import Image, Plain
+
+        yield event.chain_result([Image.fromBytes(img) for img in images] + [Plain(text)])
+
     @llm_tool(name="get_valorant_profile")
     async def profile_tool(self, event: AstrMessageEvent) -> str:
         """读取提问者自己绑定的《无畏契约》国服账号战绩，并给出结构化摘要。
@@ -882,6 +954,21 @@ class Main(Star):
         if credential.get("最近失效"):
             self._store.write(user_id, clear_expired(credential))
         return result
+
+    async def _fetch_store(
+        self, user_id: str, credential: dict[str, Any], client: MvalClient
+    ) -> list[dict[str, Any]]:
+        """取商店，跟战绩一样把登录态失效记在凭据上。"""
+        try:
+            items = await client.daily_store(credential)
+        except LoginExpired as exc:
+            self._store.write(user_id, mark_expired(credential))
+            raise UserFacingError(_LOGIN_EXPIRED_HINT) from exc
+        except ApiError as exc:
+            raise UserFacingError(f"商店接口取不到数据：{exc}") from exc
+        if credential.get("最近失效"):
+            self._store.write(user_id, clear_expired(credential))
+        return items
 
     async def _recent_stats(self, user_id: str) -> tuple[str, dict[str, Any]]:
         """取数据并折成文本。取不到时抛 `UserFacingError`。
