@@ -62,7 +62,7 @@ def test_category_from_market_list():
     """填错不影响安装，只是详情页的分类标签不对。"""
     match = re.search(r"^category:\s*(\S+)", _metadata(), re.MULTILINE)
     assert match, "metadata.yaml 里找不到 category"
-    assert match.group(1) == "娱乐"
+    assert match.group(1) == "entertainment"
 
 
 def test_astrbot_range_sane():

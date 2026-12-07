@@ -5,6 +5,14 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.8] - 2026-12-08
+
+### 修正
+
+- `metadata.yaml` 的 `category` 从中文显示名 `娱乐` 改成 v4.30 推荐的市场分类 ID
+  `entertainment`。AstrBot v4.30 起分类用 ID，填中文虽然不影响加载，
+  但市场页按分类筛选时归不进去。行为零变化。
+
 ## [0.3.7] - 2026-12-07
 
 ### 新增
