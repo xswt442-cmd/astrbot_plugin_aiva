@@ -31,6 +31,7 @@ __all__ = [
     "fetch_matches",
     "tier_of",
     "wechat_login_body",
+    "parse_store_items",
 ]
 
 BASE_URL = "https://app.mval.qq.com"
@@ -42,6 +43,8 @@ LOGIN_BY_WECHAT = "/go/auth/login_by_wechat"
 MAIN_ROLE = "/go/account/get_main_role_raw"
 MATCH_LIST = "/go/agame/career/record/list"
 SCOREBOARD = "/go/agame/career/record/scoreboard"
+# 每日商店。跟战绩不同，它不认 scene / game_role_id，只认 Cookie 里的登录态。
+STORE_URL = "/go/mlol_store/agame/user_store"
 
 APPID = 102061775
 MAPPID = 10200
@@ -122,6 +125,43 @@ def _pick_role(roles: list[dict[str, Any]]) -> dict[str, Any]:
         if str(role.get("gameName") or "").strip() == PC_GAME_NAME:
             return role
     return roles[0] if roles else {}
+
+
+def parse_store_items(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """从每日商店响应里摘出商品列表。
+
+    接口的 `data` 有两种形态：空的时候是 `[]`，有东西的时候是
+    `[{...}]`——所以先取 `data[0]`，再从里面拿 `list`。字段缺失一律当
+    「今天没商品」，不抛异常：这是给用户看的查询，不是数据管道，
+    接口改版时宁可显示「今日没有商品」，也别把traceback甩到用户脸上。
+
+    只保留展示需要的四个字段，图片 URL 原样透传（下载与降级在调用方）。
+    """
+    data = raw.get("data")
+    if isinstance(data, list):
+        data = data[0] if data else {}
+    if not isinstance(data, dict):
+        return []
+    items = data.get("list") or []
+    if not isinstance(items, list):
+        return []
+
+    out: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("goods_name") or "").strip()
+        if not name:
+            continue
+        out.append(
+            {
+                "name": name,
+                "price": str(item.get("rmb_price") or "").strip(),
+                "image": str(item.get("goods_pic") or "").strip(),
+                "background": str(item.get("bg_image") or "").strip(),
+            }
+        )
+    return out
 
 
 async def fetch_matches(
@@ -304,6 +344,18 @@ class MvalClient:
             body["baton"] = baton
         raw = await self._request("POST", MATCH_LIST, credential, json_body=body)
         return raw.get("data") or {}
+
+    async def daily_store(self, credential: dict[str, Any]) -> list[dict[str, Any]]:
+        """取今日每日商店的商品列表。
+
+        请求体只有 `_t`：这个接口不像战绩那样要 `scene` / `game_role_id`，
+        身份全在 Cookie 里。返回的商品已经由 `parse_store_items` 摘成
+        `name` / `price` / `image` / `background` 四个字段。
+        """
+        raw = await self._request(
+            "POST", STORE_URL, credential, json_body={"_t": int(time.time())}
+        )
+        return parse_store_items(raw)
 
     async def scoreboard(
         self,
