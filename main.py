@@ -660,22 +660,26 @@ class Main(Star):
             yield event.plain_result("今日商店没有商品。")
             return
 
-        # 文本清单永远发：图片是加分项，不是前提。下载失败、超时、
-        # 平台不支持图片，用户至少能看到今天刷了什么、多少钱。
+        # 文本清单**单独一条先发**，图片另起一条。
+        #
+        # 2026-12-08 群里实测：把 Plain 挂在图片链尾时，QQ 官方适配器
+        # 会把多个 Image 拆成独立消息，链尾的 Plain 被吞掉——用户只看到
+        # 四张皮肤图，看不见名字和价格。文本是主体，图片才是加分项，
+        # 所以它必须自己占一条，不能跟图片挤在同一条链里。
         lines = [f"今日商店（{len(items)} 款）"]
         for i, item in enumerate(items, 1):
             price = f"  {item['price']}" if item["price"] else ""
             lines.append(f"{i}. {item['name']}{price}")
-        text = "\n".join(lines)
+        yield event.plain_result("\n".join(lines))
 
         images = await _download_store_images(items, self._request_timeout)
         if not images:
-            yield event.plain_result(text)
             return
 
-        from astrbot.core.message.components import Image, Plain
+        # 链里只放图片。图片下载失败已经降级成上面那条纯文本了。
+        from astrbot.core.message.components import Image
 
-        yield event.chain_result([Image.fromBytes(img) for img in images] + [Plain(text)])
+        yield event.chain_result([Image.fromBytes(img) for img in images])
 
     @llm_tool(name="get_valorant_profile")
     async def profile_tool(self, event: AstrMessageEvent) -> str:

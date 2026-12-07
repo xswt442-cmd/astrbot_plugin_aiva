@@ -435,12 +435,20 @@ class TestDailyStore:
         block = block[: block.index("@llm_tool")]
         assert '"还没绑定，先发 /爱瓦 绑定。"' in block
 
-    def test_文本清单永远发出(self):
-        """图片是加分项，文本是主体。"""
+    def test_文本清单独立先发(self):
+        """文本必须自己占一条，不能跟图片挤在同一条链里。
+
+        QQ 官方适配器把链里的多个 Image 拆成独立消息，链尾的 Plain 会被
+        吞掉——2026-12-08 群里实测只看到四张图，没有名字和价格。
+        """
         block = self.source[self.source.index("async def daily_store_cmd") :]
         block = block[: block.index("@llm_tool")]
-        assert "yield event.plain_result(text)" in block
-        assert "chain_result" in block
+        plain_pos = block.index("yield event.plain_result(")
+        chain_pos = block.index("yield event.chain_result(")
+        assert plain_pos < chain_pos, "文本要先发，图片后发"
+        # 图片链里只剩 Image，不再塞 Plain——否则又会被吞。
+        assert "[Image.fromBytes(img) for img in images]" in block
+        assert "+ [Plain(" not in block
 
     def test_图片下载失败只跳过不抛(self):
         fn = self.source[self.source.index("async def _download_store_images") :]
