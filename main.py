@@ -681,12 +681,12 @@ class Main(Star):
         # 一条消息说完，视觉上也更像「今日商店」的柜台。
         from astrbot.core.message.components import Image
 
-        from .aiva.store_image import compose_store_strip
+        from .aiva.store_image import compose_store_grid
 
-        strip = compose_store_strip(images)
-        if not strip:
+        grid = compose_store_grid(images)
+        if not grid:
             return
-        yield event.chain_result([Image.fromBytes(strip)])
+        yield event.chain_result([Image.fromBytes(grid)])
 
     @llm_tool(name="get_valorant_profile")
     async def profile_tool(self, event: AstrMessageEvent) -> str:

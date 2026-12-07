@@ -6,7 +6,14 @@ import io
 
 from PIL import Image
 
-from aiva.store_image import GAP, THUMB_HEIGHT, compose_store_strip, strip_summary
+from aiva.store_image import (
+    CELL_HEIGHT,
+    CELL_WIDTH,
+    COLUMNS,
+    GAP,
+    compose_store_grid,
+    grid_summary,
+)
 
 
 def png(width: int, height: int, color: str = "red") -> bytes:
@@ -16,51 +23,59 @@ def png(width: int, height: int, color: str = "red") -> bytes:
 
 
 def test_空列表返回空字节():
-    assert compose_store_strip([]) == b""
+    assert compose_store_grid([]) == b""
 
 
-def test_单张也走拼接且高度统一():
-    data = compose_store_strip([png(640, 320)], thumb_height=100)
-    summary = strip_summary(data)
-    assert summary["height"] == 100
-    assert summary["width"] == 200  # 2:1 的原图，按比例缩到 100 高
+def test_单张也是固定格子尺寸():
+    data = compose_store_grid([png(640, 320)])
+    summary = grid_summary(data)
+    assert summary["width"] == COLUMNS * CELL_WIDTH + GAP
+    assert summary["height"] == CELL_HEIGHT
 
 
-def test_多张横向拼接并留白边():
-    # 两张 2:1 的图，缩到 100 高各 200 宽，中间 GAP
-    data = compose_store_strip([png(640, 320), png(800, 400)], thumb_height=100)
-    summary = strip_summary(data)
-    assert summary["height"] == 100
-    assert summary["width"] == 200 + 200 + GAP
+def test_四张拼成二乘二():
+    data = compose_store_grid([png(512, 104), png(512, 124), png(512, 360), png(512, 168)])
+    summary = grid_summary(data)
+    assert summary["width"] == COLUMNS * CELL_WIDTH + GAP
+    assert summary["height"] == 2 * CELL_HEIGHT + GAP
 
 
-def test_不同宽高比的图各自按比例缩放():
-    # 左边 1:1（缩后 100 宽），右边 4:1（缩后 400 宽）
-    data = compose_store_strip([png(200, 200), png(800, 200)], thumb_height=100)
-    summary = strip_summary(data)
-    assert summary["width"] == 100 + 400 + GAP
+def test_奇数张最后一行只有一格():
+    data = compose_store_grid([png(100, 100) for _ in range(3)])
+    summary = grid_summary(data)
+    assert summary["width"] == COLUMNS * CELL_WIDTH + GAP
+    assert summary["height"] == 2 * CELL_HEIGHT + GAP
+
+
+def test_超宽图缩到格子内不被裁切():
+    # 宽高比 5:1，按原比例缩会宽到 1600——现在必须压进 400 宽的格子
+    data = compose_store_grid([png(1000, 200)])
+    summary = grid_summary(data)
+    assert summary["width"] == COLUMNS * CELL_WIDTH + GAP
+    assert summary["height"] == CELL_HEIGHT
 
 
 def test_坏图跳过剩下照拼():
-    data = compose_store_strip([b"not an image", png(200, 100)], thumb_height=50)
-    summary = strip_summary(data)
-    assert summary["height"] == 50
-    assert summary["width"] == 100  # 只有那张好图
+    data = compose_store_grid([b"not an image", png(200, 100)])
+    summary = grid_summary(data)
+    assert summary["width"] == COLUMNS * CELL_WIDTH + GAP
+    assert summary["height"] == CELL_HEIGHT
 
 
 def test_全是坏图返回空字节():
-    assert compose_store_strip([b"bad", b"also bad"]) == b""
+    assert compose_store_grid([b"bad", b"also bad"]) == b""
 
 
 def test_带透明通道的图贴在白底上():
     out = io.BytesIO()
     Image.new("RGBA", (100, 100), (255, 0, 0, 128)).save(out, format="PNG")
-    data = compose_store_strip([out.getvalue()], thumb_height=50)
-    summary = strip_summary(data)
-    assert summary["height"] == 50
-    assert summary["width"] == 50
+    data = compose_store_grid([out.getvalue()])
+    summary = grid_summary(data)
+    assert summary["height"] == CELL_HEIGHT
 
 
-def test_THUMB_HEIGHT_在合理区间():
-    # 防止有人手滑改成 2000 导致发一张巨图刷屏
-    assert 160 <= THUMB_HEIGHT <= 480
+def test_格子尺寸控制在手机一屏内():
+    # 防止有人手滑改大导致发一张巨图刷屏
+    assert 300 <= CELL_WIDTH <= 600
+    assert 180 <= CELL_HEIGHT <= 400
+    assert COLUMNS == 2

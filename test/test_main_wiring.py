@@ -447,8 +447,8 @@ class TestDailyStore:
         chain_pos = block.index("yield event.chain_result(")
         assert plain_pos < chain_pos, "文本要先发，图片后发"
         # 图片链里只有一张拼好的横图，不再逐张发——QQ 会把多张拆成多条刷屏。
-        assert "compose_store_strip(images)" in block
-        assert "[Image.fromBytes(strip)]" in block
+        assert "compose_store_grid(images)" in block
+        assert "[Image.fromBytes(grid)]" in block
         assert "[Image.fromBytes(img) for img in images]" not in block
         assert "+ [Plain(" not in block
 
