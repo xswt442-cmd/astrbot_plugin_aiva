@@ -676,10 +676,17 @@ class Main(Star):
         if not images:
             return
 
-        # 链里只放图片。图片下载失败已经降级成上面那条纯文本了。
+        # 拼成一张横图再发。QQ 官方适配器会把链里的多个 Image 拆成独立
+        # 消息——四张图就是四条，刷屏又占地方。缩到统一高度后横排，
+        # 一条消息说完，视觉上也更像「今日商店」的柜台。
         from astrbot.core.message.components import Image
 
-        yield event.chain_result([Image.fromBytes(img) for img in images])
+        from .aiva.store_image import compose_store_strip
+
+        strip = compose_store_strip(images)
+        if not strip:
+            return
+        yield event.chain_result([Image.fromBytes(strip)])
 
     @llm_tool(name="get_valorant_profile")
     async def profile_tool(self, event: AstrMessageEvent) -> str:

@@ -446,8 +446,10 @@ class TestDailyStore:
         plain_pos = block.index("yield event.plain_result(")
         chain_pos = block.index("yield event.chain_result(")
         assert plain_pos < chain_pos, "文本要先发，图片后发"
-        # 图片链里只剩 Image，不再塞 Plain——否则又会被吞。
-        assert "[Image.fromBytes(img) for img in images]" in block
+        # 图片链里只有一张拼好的横图，不再逐张发——QQ 会把多张拆成多条刷屏。
+        assert "compose_store_strip(images)" in block
+        assert "[Image.fromBytes(strip)]" in block
+        assert "[Image.fromBytes(img) for img in images]" not in block
         assert "+ [Plain(" not in block
 
     def test_图片下载失败只跳过不抛(self):
