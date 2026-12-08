@@ -17,20 +17,42 @@ from __future__ import annotations
 import io
 from typing import Any
 
-__all__ = ["compose_store_board", "board_size", "CELL_WIDTH", "IMAGE_HEIGHT", "TEXT_HEIGHT", "GAP"]
+__all__ = [
+    "compose_store_board",
+    "board_size",
+    "CELL_WIDTH",
+    "IMAGE_HEIGHT",
+    "TEXT_HEIGHT",
+    "GAP",
+]
 
 CELL_WIDTH = 400
 IMAGE_HEIGHT = 210
-TEXT_HEIGHT = 54
+# 文字区要够高才放得下 28px 的字。QQ 会把 834 宽的图缩到约 400 显示，
+# 字号不放大到 28 的话，缩放后只剩 8~9px——笔画糊成一团，细笔画直接
+# 看不见，用户会以为是「字被切了一半」。
+TEXT_HEIGHT = 80
 GAP = 10
 COLUMNS = 2
 MARGIN = 12
-# 文字与格子边缘的内边距。不留的话相邻两格的文字会粘在一起。
-TEXT_PAD = 8
+TEXT_PAD = 10
+
+# 名字与价格的字号。名字单独占一行、价格另起一行，名字就不必给价格让位，
+# 可以用到 30px。按「QQ 显示宽约 400 / 本图 834 ≈ 0.48」折算，缩完还有
+# 14px 左右，手机上能认——挤在同一行只能到 28px 且互相顶撞。
+NAME_SIZE = 30
+PRICE_SIZE = 18
 
 # 中文字体候选。优先容器里的 Noto Sans CJK，其次常见发行版与 Windows/macOS
 # 自带字体。全都找不到时退回 Pillow 内置字体——中文会变成方框，但不会崩，
 # 也不会让整条指令失败。
+_FONT_CANDIDATES_BOLD = (
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+    "C:/Windows/Fonts/msyhbd.ttc",
+    "C:/Windows/Fonts/simhei.ttf",
+)
+
 _FONT_CANDIDATES = (
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
@@ -42,15 +64,21 @@ _FONT_CANDIDATES = (
 )
 
 
-def _load_font(size: int):
-    """找一个能显示中文的字体；一个都找不到就用内置默认字体。"""
+def _load_font(size: int, *, bold: bool = False):
+    """找一个能显示中文的字体；一个都找不到就用内置默认字体。
+
+    `bold=True` 时优先粗体：粗笔画在 QQ 缩图后仍能分辨，细体缩完会糊。
+    粗体整个找不到时退回常规体，不影响功能。
+    """
     from PIL import ImageFont
 
-    for path in _FONT_CANDIDATES:
-        try:
-            return ImageFont.truetype(path, size)
-        except OSError:
-            continue
+    groups = (_FONT_CANDIDATES_BOLD, _FONT_CANDIDATES) if bold else (_FONT_CANDIDATES,)
+    for group in groups:
+        for path in group:
+            try:
+                return ImageFont.truetype(path, size)
+            except OSError:
+                continue
     return ImageFont.load_default()
 
 
@@ -90,8 +118,8 @@ def compose_store_board(items: list[dict[str, Any]], images: list[bytes | None])
 
     from PIL import Image, ImageDraw, ImageOps
 
-    font = _load_font(18)
-    price_font = _load_font(16)
+    font = _load_font(NAME_SIZE, bold=True)
+    price_font = _load_font(PRICE_SIZE)
 
     cell_height = IMAGE_HEIGHT + TEXT_HEIGHT
     rows = (len(items) + COLUMNS - 1) // COLUMNS
@@ -142,32 +170,29 @@ def compose_store_board(items: list[dict[str, Any]], images: list[bytes | None])
                 pass
         board.paste(image_box, (left, top))
 
-        # 文字区：左边名字，右边价格。名字太长就截，绝不能压到价格上——
-        # 商店里有「奇点//2.0 狂徒」这种长名，缩略后两段会撞在一起。
-        text_top = top + IMAGE_HEIGHT + 10
+        # 文字区两行：第一行名字（粗、大），第二行价格（细、小、右对齐）。
+        # 两行布局让名字不必给价格让位，字号能上到 30px；同一行挤着画的话
+        # 「奇点//2.0 狂徒」这种长名会被截，缩到手机宽度还糊。
+        text_top = top + IMAGE_HEIGHT + 8
         name = str(item.get("name") or "").strip()
         price = str(item.get("price") or "").strip()
         if price:
             price = f"{price} VP"
 
-        price_width = 0
+        name_budget = CELL_WIDTH - TEXT_PAD * 2
+        name = _clip_text(draw, name, font, name_budget)
+        draw.text((left + TEXT_PAD, text_top), name, fill=(25, 25, 25), font=font)
+
         if price:
             try:
                 box = draw.textbbox((0, 0), price, font=price_font)
                 price_width = box[2] - box[0]
             except Exception:  # noqa: BLE001
                 price_width = len(price) * 10
-
-        # 名字最多占到「价格左边界再往左 8px」，超出的部分截掉加省略号。
-        name_budget = CELL_WIDTH - TEXT_PAD * 2 - price_width - (8 if price_width else 0)
-        name = _clip_text(draw, name, font, max(40, name_budget))
-        draw.text((left + TEXT_PAD, text_top), name, fill=(30, 30, 30), font=font)
-
-        if price:
             draw.text(
-                (left + CELL_WIDTH - TEXT_PAD - price_width, text_top + 2),
+                (left + CELL_WIDTH - TEXT_PAD - price_width, text_top + 38),
                 price,
-                fill=(120, 120, 120),
+                fill=(130, 130, 130),
                 font=price_font,
             )
 
