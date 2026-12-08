@@ -28,20 +28,17 @@ __all__ = [
 
 CELL_WIDTH = 400
 IMAGE_HEIGHT = 210
-# 文字区要够高才放得下 28px 的字。QQ 会把 834 宽的图缩到约 400 显示，
-# 字号不放大到 28 的话，缩放后只剩 8~9px——笔画糊成一团，细笔画直接
-# 看不见，用户会以为是「字被切了一半」。
-TEXT_HEIGHT = 80
+# 文字区高度。字号回到 18px 后不需要那么高。
+TEXT_HEIGHT = 54
 GAP = 10
 COLUMNS = 2
 MARGIN = 12
 TEXT_PAD = 10
 
-# 名字与价格的字号。名字单独占一行、价格另起一行，名字就不必给价格让位，
-# 可以用到 30px。按「QQ 显示宽约 400 / 本图 834 ≈ 0.48」折算，缩完还有
-# 14px 左右，手机上能认——挤在同一行只能到 28px 且互相顶撞。
-NAME_SIZE = 30
-PRICE_SIZE = 18
+# 字号回到 18/16 并单行排列。放大到 30px 用户嫌大，而且「复」字在 QQ
+# 缩图后仍然显得缺笔画——那是显示端的压缩，不是画布上的字有问题。
+NAME_SIZE = 18
+PRICE_SIZE = 16
 
 # 中文字体候选。优先容器里的 Noto Sans CJK，其次常见发行版与 Windows/macOS
 # 自带字体。全都找不到时退回 Pillow 内置字体——中文会变成方框，但不会崩，
@@ -118,7 +115,7 @@ def compose_store_board(items: list[dict[str, Any]], images: list[bytes | None])
 
     from PIL import Image, ImageDraw, ImageOps
 
-    font = _load_font(NAME_SIZE, bold=True)
+    font = _load_font(NAME_SIZE)
     price_font = _load_font(PRICE_SIZE)
 
     cell_height = IMAGE_HEIGHT + TEXT_HEIGHT
@@ -170,27 +167,28 @@ def compose_store_board(items: list[dict[str, Any]], images: list[bytes | None])
                 pass
         board.paste(image_box, (left, top))
 
-        # 文字区两行：第一行名字（粗、大），第二行价格（细、小、右对齐）。
-        # 两行布局让名字不必给价格让位，字号能上到 30px；同一行挤着画的话
-        # 「奇点//2.0 狂徒」这种长名会被截，缩到手机宽度还糊。
-        text_top = top + IMAGE_HEIGHT + 8
+        # 文字区：名字左、价格右，同行。名字太长先按像素宽截断，不许压到价格。
+        text_top = top + IMAGE_HEIGHT + 10
         name = str(item.get("name") or "").strip()
         price = str(item.get("price") or "").strip()
         if price:
             price = f"{price} VP"
 
-        name_budget = CELL_WIDTH - TEXT_PAD * 2
-        name = _clip_text(draw, name, font, name_budget)
-        draw.text((left + TEXT_PAD, text_top), name, fill=(25, 25, 25), font=font)
-
+        price_width = 0
         if price:
             try:
                 box = draw.textbbox((0, 0), price, font=price_font)
                 price_width = box[2] - box[0]
             except Exception:  # noqa: BLE001
                 price_width = len(price) * 10
+
+        name_budget = CELL_WIDTH - TEXT_PAD * 2 - price_width - (10 if price_width else 0)
+        name = _clip_text(draw, name, font, max(40, name_budget))
+        draw.text((left + TEXT_PAD, text_top), name, fill=(25, 25, 25), font=font)
+
+        if price:
             draw.text(
-                (left + CELL_WIDTH - TEXT_PAD - price_width, text_top + 38),
+                (left + CELL_WIDTH - TEXT_PAD - price_width, text_top + 2),
                 price,
                 fill=(130, 130, 130),
                 font=price_font,
