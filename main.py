@@ -188,37 +188,43 @@ _NICKNAME_LIMIT = 16
 _PK_SUFFIX = re.compile(rf"{re.escape(_GROUP)}\s*(?:PK|pk|对战)\s*(.+)", re.IGNORECASE)
 
 
-async def _download_store_images(items: list[dict[str, Any]], timeout: float) -> list[bytes]:
-    """下载商店皮肤图。任何一张失败都只跳过它，不拖垮整条指令。
+# 商品图的下载预算。用户实测嫌等得久——图是加分项，值不了几秒。
+# 超时就整条退回纯文本，绝不让用户干等。
+_STORE_IMAGE_TIMEOUT = 3.0
 
-    商品图是腾讯 CDN 的外链：超时、404、证书问题都很常见。文本清单才是
-    这件事的主体，图片是锦上添花——所以这里绝不能抛异常上去，也不能
-    为了等一张图把整条指令卡到超时。
 
-    用 `aiohttp` 默认的 TLS 校验，跟 `transport.py` 一致：关掉校验等于把
-    登录态交给中间人。图片 URL 是公开的，但同一条链路上的 Cookie 不是。
+async def _download_store_images(
+    items: list[dict[str, Any]], timeout: float = _STORE_IMAGE_TIMEOUT
+) -> list[bytes | None]:
+    """并行下载商店图，返回与 `items` **一一对应**的列表。
+
+    失败的位是 `None` 而不是跳过——调用方要靠下标把图和文字对上，
+    跳过会让第二张图配到第一件商品的名字。
+
+    并行 + 短超时：四张图一起拉，最慢也就 `timeout` 秒；任一张超时
+    就整条降级纯文本。用 `aiohttp` 默认 TLS 校验，跟 `transport.py`
+    一致——图片 URL 虽是公开的，同一条链路上的 Cookie 却不是。
     """
     import aiohttp
 
-    images: list[bytes] = []
+    async def fetch(session: aiohttp.ClientSession, item: dict[str, Any]) -> bytes | None:
+        url = item.get("image")
+        if not url:
+            return None
+        try:
+            async with session.get(url) as response:
+                if response.status != 200:
+                    logger.warning(f"[aiva] 商店图下载失败 HTTP {response.status}")
+                    return None
+                data = await response.read()
+                return data or None
+        except (TimeoutError, aiohttp.ClientError, OSError) as exc:
+            logger.warning(f"[aiva] 商店图下载失败：{type(exc).__name__}")
+            return None
+
     client_timeout = aiohttp.ClientTimeout(total=timeout)
     async with aiohttp.ClientSession(timeout=client_timeout) as session:
-        for item in items:
-            url = item.get("image")
-            if not url:
-                continue
-            try:
-                async with session.get(url) as response:
-                    if response.status != 200:
-                        logger.warning(f"[aiva] 商店图下载失败 HTTP {response.status}")
-                        continue
-                    data = await response.read()
-            except (TimeoutError, aiohttp.ClientError, OSError) as exc:
-                logger.warning(f"[aiva] 商店图下载失败：{type(exc).__name__}")
-                continue
-            if data:
-                images.append(data)
-    return images
+        return list(await asyncio.gather(*(fetch(session, item) for item in items)))
 
 
 def _pk_target_name(body: str) -> str:
@@ -660,33 +666,34 @@ class Main(Star):
             yield event.plain_result("今日商店没有商品。")
             return
 
-        # 文本清单**单独一条先发**，图片另起一条。
-        #
-        # 2026-12-08 群里实测：把 Plain 挂在图片链尾时，QQ 官方适配器
-        # 会把多个 Image 拆成独立消息，链尾的 Plain 被吞掉——用户只看到
-        # 四张皮肤图，看不见名字和价格。文本是主体，图片才是加分项，
-        # 所以它必须自己占一条，不能跟图片挤在同一条链里。
         lines = [f"今日商店（{len(items)} 款）"]
         for i, item in enumerate(items, 1):
             price = f"  {item['price']}" if item["price"] else ""
             lines.append(f"{i}. {item['name']}{price}")
-        yield event.plain_result("\n".join(lines))
+        plain_text = "\n".join(lines)
 
-        images = await _download_store_images(items, self._request_timeout)
-        if not images:
+        # 图片是加分项，只用一条消息说完：图1 → 文1 → 图2 → 文2……
+        # 任一张图超时/拉不下来就整条退回纯文本——半套图配半套文字
+        # 用户更看不懂，而且等图的那几秒本来就是纯浪费。
+        images = await _download_store_images(items)
+        if not all(images):
+            yield event.plain_result(plain_text)
             return
 
-        # 拼成一张横图再发。QQ 官方适配器会把链里的多个 Image 拆成独立
-        # 消息——四张图就是四条，刷屏又占地方。缩到统一高度后横排，
-        # 一条消息说完，视觉上也更像「今日商店」的柜台。
-        from astrbot.core.message.components import Image
+        from astrbot.core.message.components import Image, Plain
 
-        from .aiva.store_image import compose_store_grid
+        from .aiva.store_image import thumbnail
 
-        grid = compose_store_grid(images)
-        if not grid:
-            return
-        yield event.chain_result([Image.fromBytes(grid)])
+        chain: list[Any] = []
+        for i, (item, raw) in enumerate(zip(items, images, strict=True), 1):
+            if raw is None:  # all() 已挡住，留着纯粹是防御
+                continue
+            small = thumbnail(raw)
+            price = f"  {item['price']}" if item["price"] else ""
+            if small:
+                chain.append(Image.fromBytes(small))
+            chain.append(Plain(f"{i}. {item['name']}{price}"))
+        yield event.chain_result(chain)
 
     @llm_tool(name="get_valorant_profile")
     async def profile_tool(self, event: AstrMessageEvent) -> str:

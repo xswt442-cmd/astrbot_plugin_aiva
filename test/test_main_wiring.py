@@ -435,28 +435,33 @@ class TestDailyStore:
         block = block[: block.index("@llm_tool")]
         assert '"还没绑定，先发 /爱瓦 绑定。"' in block
 
-    def test_文本清单独立先发(self):
-        """文本必须自己占一条，不能跟图片挤在同一条链里。
-
-        QQ 官方适配器把链里的多个 Image 拆成独立消息，链尾的 Plain 会被
-        吞掉——2026-12-08 群里实测只看到四张图，没有名字和价格。
-        """
+    def test_一条消息图文交替(self):
+        """图1 → 文1 → 图2 → 文2…… 一条 chain 说完，不再分两条发。"""
         block = self.source[self.source.index("async def daily_store_cmd") :]
         block = block[: block.index("@llm_tool")]
-        plain_pos = block.index("yield event.plain_result(")
-        chain_pos = block.index("yield event.chain_result(")
-        assert plain_pos < chain_pos, "文本要先发，图片后发"
-        # 图片链里只有一张拼好的横图，不再逐张发——QQ 会把多张拆成多条刷屏。
-        assert "compose_store_grid(images)" in block
-        assert "[Image.fromBytes(grid)]" in block
-        assert "[Image.fromBytes(img) for img in images]" not in block
-        assert "+ [Plain(" not in block
+        # 只有一次 chain_result，没有「先发纯文本再发图」的两次 yield
+        assert block.count("yield event.chain_result(") == 1
+        assert "chain.append(Image.fromBytes(small))" in block
+        assert "chain.append(Plain(" in block
+        assert "thumbnail(raw)" in block
+        # 图文在同一个循环里交替追加，顺序才有保证
+        append_img = block.index("chain.append(Image.fromBytes(")
+        append_txt = block.index("chain.append(Plain(")
+        assert append_img < append_txt
+        assert "compose_store_grid" not in block
 
-    def test_图片下载失败只跳过不抛(self):
+    def test_图片没拉全就整条降级纯文本(self):
+        block = self.source[self.source.index("async def daily_store_cmd") :]
+        block = block[: block.index("@llm_tool")]
+        assert "if not all(images):" in block
+        assert "yield event.plain_result(plain_text)" in block
+
+    def test_图片下载并行且短超时(self):
         fn = self.source[self.source.index("async def _download_store_images") :]
         fn = fn[: fn.index("def _pk_target_name")]
-        assert "except (TimeoutError, aiohttp.ClientError, OSError)" in fn
-        assert "continue" in fn
+        assert "asyncio.gather" in fn, "四张图要并行拉，别串行等"
+        assert "_STORE_IMAGE_TIMEOUT = 3.0" in self.source
+        assert "list[bytes | None]" in fn, "失败位要留 None，图文才能对齐"
         assert "CERT_NONE" not in fn
         assert "verify_mode" not in fn
 
