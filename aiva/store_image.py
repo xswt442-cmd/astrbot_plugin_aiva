@@ -17,14 +17,16 @@ from __future__ import annotations
 import io
 from typing import Any
 
-__all__ = ["compose_store_board", "CELL_WIDTH", "IMAGE_HEIGHT", "TEXT_HEIGHT", "GAP"]
+__all__ = ["compose_store_board", "board_size", "CELL_WIDTH", "IMAGE_HEIGHT", "TEXT_HEIGHT", "GAP"]
 
 CELL_WIDTH = 400
 IMAGE_HEIGHT = 210
-TEXT_HEIGHT = 44
+TEXT_HEIGHT = 54
 GAP = 10
 COLUMNS = 2
 MARGIN = 12
+# 文字与格子边缘的内边距。不留的话相邻两格的文字会粘在一起。
+TEXT_PAD = 8
 
 # 中文字体候选。优先容器里的 Noto Sans CJK，其次常见发行版与 Windows/macOS
 # 自带字体。全都找不到时退回 Pillow 内置字体——中文会变成方框，但不会崩，
@@ -50,6 +52,29 @@ def _load_font(size: int):
         except OSError:
             continue
     return ImageFont.load_default()
+
+
+def _clip_text(draw, text: str, font, max_width: int) -> str:
+    """把 `text` 裁到不超过 `max_width` 像素宽，超出部分用省略号。
+
+    直接按字符数截是不行的：中英文混排时「神罚」和「Revival」宽度差一倍，
+    按字符数截，英文会留一大片空白，中文又照样撞出去。
+    """
+    try:
+        if draw.textbbox((0, 0), text, font=font)[2] <= max_width:
+            return text
+    except Exception:  # noqa: BLE001
+        return text
+
+    ellipsis = "…"
+    for cut in range(len(text) - 1, 0, -1):
+        candidate = text[:cut] + ellipsis
+        try:
+            if draw.textbbox((0, 0), candidate, font=font)[2] <= max_width:
+                return candidate
+        except Exception:  # noqa: BLE001
+            break
+    return ellipsis
 
 
 def compose_store_board(items: list[dict[str, Any]], images: list[bytes | None]) -> bytes:
@@ -117,22 +142,30 @@ def compose_store_board(items: list[dict[str, Any]], images: list[bytes | None])
                 pass
         board.paste(image_box, (left, top))
 
-        # 文字区：左边名字，右边价格。
-        text_top = top + IMAGE_HEIGHT + 8
+        # 文字区：左边名字，右边价格。名字太长就截，绝不能压到价格上——
+        # 商店里有「奇点//2.0 狂徒」这种长名，缩略后两段会撞在一起。
+        text_top = top + IMAGE_HEIGHT + 10
         name = str(item.get("name") or "").strip()
         price = str(item.get("price") or "").strip()
         if price:
             price = f"{price} VP"
-        draw.text((left, text_top), name, fill=(30, 30, 30), font=font)
 
+        price_width = 0
         if price:
             try:
                 box = draw.textbbox((0, 0), price, font=price_font)
                 price_width = box[2] - box[0]
             except Exception:  # noqa: BLE001
                 price_width = len(price) * 10
+
+        # 名字最多占到「价格左边界再往左 8px」，超出的部分截掉加省略号。
+        name_budget = CELL_WIDTH - TEXT_PAD * 2 - price_width - (8 if price_width else 0)
+        name = _clip_text(draw, name, font, max(40, name_budget))
+        draw.text((left + TEXT_PAD, text_top), name, fill=(30, 30, 30), font=font)
+
+        if price:
             draw.text(
-                (left + CELL_WIDTH - price_width, text_top + 2),
+                (left + CELL_WIDTH - TEXT_PAD - price_width, text_top + 2),
                 price,
                 fill=(120, 120, 120),
                 font=price_font,
