@@ -672,28 +672,22 @@ class Main(Star):
             lines.append(f"{i}. {item['name']}{price}")
         plain_text = "\n".join(lines)
 
-        # 图片是加分项，只用一条消息说完：图1 → 文1 → 图2 → 文2……
-        # 任一张图超时/拉不下来就整条退回纯文本——半套图配半套文字
-        # 用户更看不懂，而且等图的那几秒本来就是纯浪费。
+        # QQ 官方适配器一条消息只能带一个媒体：多张图必然被切成多条。
+        # 所以拼成一张带名字价格的图，一条消息发完。
         images = await _download_store_images(items)
         if not all(images):
             yield event.plain_result(plain_text)
             return
 
-        from astrbot.core.message.components import Image, Plain
+        from astrbot.core.message.components import Image
 
-        from .aiva.store_image import thumbnail
+        from .aiva.store_image import compose_store_board
 
-        chain: list[Any] = []
-        for i, (item, raw) in enumerate(zip(items, images, strict=True), 1):
-            if raw is None:  # all() 已挡住，留着纯粹是防御
-                continue
-            small = thumbnail(raw)
-            price = f"  {item['price']}" if item["price"] else ""
-            if small:
-                chain.append(Image.fromBytes(small))
-            chain.append(Plain(f"{i}. {item['name']}{price}"))
-        yield event.chain_result(chain)
+        board = compose_store_board(items, images)
+        if not board:
+            yield event.plain_result(plain_text)
+            return
+        yield event.chain_result([Image.fromBytes(board)])
 
     @llm_tool(name="get_valorant_profile")
     async def profile_tool(self, event: AstrMessageEvent) -> str:

@@ -435,20 +435,19 @@ class TestDailyStore:
         block = block[: block.index("@llm_tool")]
         assert '"还没绑定，先发 /爱瓦 绑定。"' in block
 
-    def test_一条消息图文交替(self):
-        """图1 → 文1 → 图2 → 文2…… 一条 chain 说完，不再分两条发。"""
+    def test_只发一条消息且只有一个媒体(self):
+        """QQ 官方适配器一条消息只能带一个媒体，多图必然被切成多条。
+
+        所以必须拼成一张带文字的图，chain 里只有一个 Image。
+        """
         block = self.source[self.source.index("async def daily_store_cmd") :]
         block = block[: block.index("@llm_tool")]
-        # 只有一次 chain_result，没有「先发纯文本再发图」的两次 yield
         assert block.count("yield event.chain_result(") == 1
-        assert "chain.append(Image.fromBytes(small))" in block
-        assert "chain.append(Plain(" in block
-        assert "thumbnail(raw)" in block
-        # 图文在同一个循环里交替追加，顺序才有保证
-        append_img = block.index("chain.append(Image.fromBytes(")
-        append_txt = block.index("chain.append(Plain(")
-        assert append_img < append_txt
-        assert "compose_store_grid" not in block
+        assert "compose_store_board(items, images)" in block
+        assert "[Image.fromBytes(board)]" in block
+        # 链里不能出现第二个 Image 或任何 Plain——多一个就会被切开
+        assert "chain.append(Image" not in block
+        assert "chain.append(Plain" not in block
 
     def test_图片没拉全就整条降级纯文本(self):
         block = self.source[self.source.index("async def daily_store_cmd") :]
