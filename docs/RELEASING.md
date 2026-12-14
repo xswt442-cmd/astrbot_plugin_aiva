@@ -141,5 +141,7 @@ git archive --format=tar HEAD | tar -tf -
 
 ## 市场分类
 
-`category` 填市场自己定的那几个中文，「战绩查询」这类归「娱乐」。填错不影响
+`category` 填 v4.30 的市场分类 ID，当前是 `entertainment`。可选值：
+`utility`、`ai_context`、`entertainment`、`game`、`media`、`productivity`、
+`integration`、`platform_adapter`、`provider_adapter`、`other`。填错不影响
 安装，只是插件详情页的分类标签不对。
