@@ -33,7 +33,7 @@ uv.lock linguist-generated=true
 # 留着它们只会占体积，还让人以为插件依赖 pytest。
 #
 # `docs/` 不能排除：README 引用了那里的术语表与更新日志，排除后文档指向空路径。
-icon/     export-ignore
+logo/**   export-ignore
 test/     export-ignore
 .github/  export-ignore
 uv.lock   export-ignore
