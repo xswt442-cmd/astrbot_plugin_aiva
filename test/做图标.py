@@ -1,17 +1,7 @@
 """生成根目录的 logo.png。
 
-源图在 `icon/aiva-icon.png`，是 1254×1254 的方形深底徽章。
-
-与 aiwm 那份脚本不同，这张图**不做亮度抠底**：采样过，
-背景亮度 r+g+b 在 40~57，而图案自己的暗部（人物面部阴影 55、
-红圈暗部 66）与之重叠——按亮度抠会把人抠没。好在徽章外圈直径
-约占画布 87%，AstrBot 的圆形裁切只会切到四角的背景，切不到图案，
-所以直接整张缩放即可，方形硬边不会露出来。
-
-规格是 256×256、RGB、无 alpha、PNG 压到几十 KB。WebUI 每次刷新都
-重新拉这张图，太大就是纯浪费。源图是插画，重采样用 LANCZOS。
-
-需要 Pillow，它不在 `requirements.txt` 里（那是给 AstrBot 装的运行时清单）：
+用 Pillow 将 1024×1024 定稿缩放为 256×256 RGB 图标。
+人物暗部与背景亮度重叠，保留原背景以免丢失细节。
 
     python test/做图标.py
 """
@@ -24,21 +14,19 @@ from pathlib import Path
 from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SOURCE_PATH = REPO_ROOT / "icon" / "aiva-icon.png"
+SOURCE_PATH = REPO_ROOT / "logo" / "artwork" / "aiva-logo-1024.png"
 OUTPUT_PATH = REPO_ROOT / "logo.png"
 
 SIZE = 256
 
-# 背景判定：亮度 r+g+b 低于这个值且 RGB 差异不大（不是彩色图案）就算背景。
-# 用来自检「圆形裁切不会切到图案」——如果图案贴边了要人工换源图。
 BG_BRIGHTNESS_MAX = 100
 
 
 def main() -> None:
     source = Image.open(SOURCE_PATH).convert("RGB")
     width, height = source.size
-    if width != height:
-        sys.exit(f"源图 {width}×{height} 不是正方形，先裁方再放进来")
+    if (width, height) != (1024, 1024):
+        sys.exit(f"源图 {width}×{height} 不是 1024×1024 定稿")
 
     image = source.resize((SIZE, SIZE), Image.LANCZOS)
     self_check(image)

@@ -124,13 +124,13 @@ v0.1.2 与 v0.1.3 就只推了标签，Releases 页面停在 v0.1.1。
 
 规格是 256×256、RGB 无 alpha。
 
-**换图标时先替换 `logo/artwork/aiva-logo-1024.png`，再用项目图标流程生成根目录的
-256×256 `logo.png`。** 该图**不做亮度抠底**（图案暗部与背景亮度重叠，按亮度抠会
-把人抠没），徽章外圈直径约占画布 87%，圆形裁切切不到图案。`.gitattributes` 将
-`logo/` 排除出 `git archive`，根目录兼容文件仍会进入发布包。
+**换图标时先替换 `logo/artwork/aiva-logo-1024.png`，再运行 `python test/做图标.py`
+生成根目录的 256×256 `logo.png`。** 脚本直接读取 1024px 定稿，整图用 LANCZOS
+缩放，不做亮度抠底（图案暗部与背景亮度重叠，按亮度抠会把人抠没），并检查图案
+不会贴到圆形裁切边缘。`.gitattributes` 将 `logo/` 排除出 `git archive`，根目录
+兼容文件仍会进入发布包。
 
-`test/做图标.py` 需要 Pillow，它不在 `requirements.txt` 里——那是给 AstrBot
-装的运行时清单，而做图标是手工操作。
+`test/做图标.py` 使用 Pillow；本插件的 `requirements.txt` 已包含 Pillow。
 
 要看发布包会带哪些文件：
 

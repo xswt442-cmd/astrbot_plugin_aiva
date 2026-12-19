@@ -13,7 +13,7 @@
 - **标识符一律英文**（函数、类、变量、参数、常量、测试用例名），注释、docstring、提示文案、指令名与磁盘上的 JSON 键保持中文。`凭据["昵称"]` 这类键是已落盘的数据，改动要迁移。
 - 数据落在 `data/plugin_data/aiva/`，不写插件目录。
 - 凭据不进日志、不进异常消息、不进提交。解绑时删除文件。`aiva/storage.py` 的 `masked_id` 是供日志使用的裁剪版，`ScanResult.__repr__` 也不含本体。
-- 图标必须是根目录 `logo.png`。高清定稿保存在 `logo/artwork/`，根文件由 256px 版本生成；`.gitattributes` 将 `logo/` 排除出插件发布包。
+- 图标必须是根目录 `logo.png`。`test/做图标.py` 直接读取 `logo/artwork/aiva-logo-1024.png` 生成 256px RGB 版本；`.gitattributes` 将 `logo/` 排除出插件发布包。
 - 地图名与特工名的中文表取自 Riot 官方 `valorant-api.com`（`/v1/maps`、`/v1/agents`，带 `?language=zh-CN`）。**不凭记忆修改**：曾凭记忆写入，其中四个错误、一个为虚构。
 - 掌瓦会返回 `used_map.name` 与 `hero_name` 的本地化名称，有真实数据时优先用接口返回值，常量表仅在无历史数据时兜底。
 
